@@ -56,7 +56,8 @@ function Nav({ route }) {
 function Shell() {
   const route = useRoute();
   const { apiOk } = useApp();
-  const Page = ROUTES[route];
+  const [shown, setShown] = useState(route); // the page swaps only once the curtain covers it
+  const Page = ROUTES[shown];
 
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -67,13 +68,13 @@ function Shell() {
     raf = requestAnimationFrame(loop);
     return () => { cancelAnimationFrame(raf); lenis.destroy(); window.__lenis = null; };
   }, []);
-  useEffect(() => { window.scrollTo(0, 0); }, [route]);
+  useEffect(() => { window.scrollTo(0, 0); }, [shown]);
 
   return (
     <div className="relative min-h-screen bg-ink">
       <Loader />
       <ScrollProgress />
-      <GoldBackground intense={route !== '/'} />
+      <GoldBackground intense={shown !== '/'} />
       <FloatingField />
       <Nav route={route} />
       {!apiOk && (
@@ -81,8 +82,8 @@ function Shell() {
           Server offline: your answers still work and are saved in this browser, but history and challenges need the API (run <code>npm start</code> in /server).
         </p>
       )}
-      <Curtain key={`c${route}`} />
-      <Page key={route} />
+      <Curtain route={route} onCovered={setShown} />
+      <Page key={shown} />
       <footer className="relative z-10 border-t border-gold/20 mt-10 py-10 px-5 text-center text-xs text-silver/70">
         <button onClick={() => go('/')} className="mb-3 inline-block"><Logo size={28} /></button>
         <p>Every human action leaves a mark. Estimates use rounded published averages and are not guarantees.</p>

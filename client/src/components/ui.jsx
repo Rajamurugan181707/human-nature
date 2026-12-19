@@ -214,90 +214,41 @@ export function Loader() {
   );
 }
 
-// Page transition: a jointed silhouette moonwalks right-to-left through a spotlight; the black wipe peels away behind him.
-// Legs: planted foot slides flat while the other goes onto its toes; body bobs, back arm counter-swings (CSS keyframes in index.css).
-// The exact figure from the supplied photo, cut into three rigid parts: body+thigh, far leg (swings from the hip), front shin+shoe (swings from the knee).
-// One shared render loop draws a 2x supersampled offscreen canvas; every view copies it. All motion is damped like Lenis smooths scroll.
-const MOON = { w: 262, h: 510, hip: [100, 262], knee: [159.5, 316], S: 2, cycle: 1.4 };
-const damp = (a, b, lambda, dt) => a + (b - a) * (1 - Math.exp(-lambda * dt)); // same easing Lenis uses for its lerp
-const moon = { off: null, imgs: null, st: { af: 0, ab: 0, lf: 0, lb: 0, bob: 0, lean: 0 }, t0: 0, last: 0, subs: new Set(), raf: 0 };
-function moonInit() {
-  if (moon.off) return;
-  moon.off = document.createElement('canvas'); moon.off.width = MOON.w * MOON.S; moon.off.height = MOON.h * MOON.S;
-  moon.imgs = ['main', 'back', 'shin'].map((n) => { const i = new Image(); i.src = `/img/moon-${n}.png`; return i; });
-}
-function moonFrame(now) {
-  const { w, h, hip, knee, S, cycle } = MOON, [m, b, s] = moon.imgs, st = moon.st;
-  const dt = Math.min(0.05, (now - (moon.last || now)) / 1000); moon.last = now;
-  const u = (((now - moon.t0) / 1000) / cycle) * Math.PI * 2, rad = Math.PI / 180;
-  // facing right while gliding left (moonwalk): the planted shin slides flat and forward while sin(u)>0, then lifts and returns. far leg runs half a cycle behind.
-  // organic gait: long flat slide (60%), quicker lift-and-return (40%), eased ends; slow low-frequency drift keeps steps from repeating exactly
-  const ss = (x) => x * x * (3 - 2 * x);
-  const leg = (q) => { q = ((q % 1) + 1) % 1; if (q < 0.6) { const k = q / 0.6; return { e: -1 + 2 * (0.65 * k + 0.35 * ss(k)), lift: 0 }; } const r = (q - 0.6) / 0.4; return { e: 1 - 2 * ss(r), lift: Math.sin(Math.PI * r) ** 1.4 }; };
-  const ph = u / (Math.PI * 2), F = leg(ph), B = leg(ph + 0.5);
-  const drift = Math.sin(u * 0.37 + 1.3) * 0.6 + Math.sin(u * 0.21 + 0.4) * 0.4;
-  const T = { af: -9 * rad * F.e, lf: 9 * F.lift, ab: -7 * rad * B.e, lb: 8 * B.lift, bob: -2 * (1 - Math.cos(2 * u)) / 2 + 0.8 * drift, lean: (0.7 * Math.sin(u) + 0.9 * drift) * rad };
-  for (const k in T) st[k] = damp(st[k], T[k], 12, dt);
-  if (![m, b, s].every((i) => i.complete && i.naturalWidth)) return;
-  const X = moon.off.getContext('2d');
-  X.setTransform(S, 0, 0, S, 0, 0); X.clearRect(0, 0, w, h); X.imageSmoothingEnabled = true; X.imageSmoothingQuality = 'high';
-  X.save(); X.translate(w / 2, h - 12); X.rotate(st.lean); X.translate(-w / 2, -(h - 12) + st.bob);
-  X.save(); X.translate(0, -st.lb); X.translate(hip[0], hip[1]); X.rotate(st.ab); X.translate(-hip[0], -hip[1]); X.drawImage(b, 0, 0); X.restore();
-  X.save(); X.translate(0, -st.lf); X.translate(knee[0], knee[1]); X.rotate(st.af); X.translate(-knee[0], -knee[1]); X.drawImage(s, 0, 0); X.restore();
-  X.drawImage(m, 0, 0); X.restore();
-}
-function moonLoop(now) { moonFrame(now); moon.subs.forEach((f) => f()); moon.raf = requestAnimationFrame(moonLoop); }
-
-function MoonCutout({ className = '' }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    moonInit();
-    const ctx = ref.current.getContext('2d');
-    const copy = () => { ctx.clearRect(0, 0, ref.current.width, ref.current.height); ctx.drawImage(moon.off, 0, 0); };
-    moon.subs.add(copy);
-    if (!moon.raf) { moon.t0 = performance.now(); moon.last = 0; moon.raf = requestAnimationFrame(moonLoop); }
-    return () => { moon.subs.delete(copy); if (!moon.subs.size) { cancelAnimationFrame(moon.raf); moon.raf = 0; } };
-  }, []);
-  return <canvas ref={ref} width={MOON.w * MOON.S} height={MOON.h * MOON.S} className={`w-full h-full ${className}`} />;
-}
-
-function Stage({ t }) {
-  const roll = useTransform(t, (v) => 2.2 * Math.cos(v * Math.PI * 1.2) + Math.sin(v * Math.PI * 5) * 0.5); // gentle camera roll
-  const sway = useTransform(t, (v) => Math.sin(v * Math.PI * 3.1) * 6);
-  const depth = useTransform(t, [0, 1], [0.96, 1.04]);
-  return (
-    <div className="absolute inset-0">
-      <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse 60% 42% at 50% 64%, rgba(225,232,238,.8), transparent 72%)' }} />
-      <div className="absolute top-0 left-[27%] w-[46%] h-[80%] " style={{ clipPath: 'polygon(42% 0, 58% 0, 100% 100%, 0 100%)', background: 'linear-gradient(to bottom, rgba(255,255,255,.75), rgba(255,255,255,.06))' }} />
-      {[0, 1].map((k) => (
-        <motion.div key={k} className="absolute rounded-full bg-white/25 blur-2xl" style={{ width: '55%', height: '22%', left: `${10 + k * 12}%`, top: `${52 + k * 8}%` }}
-          animate={{ x: [0, 40 - k * 30, 0], opacity: [0.5, 0.9, 0.5] }} transition={{ duration: 5 + k * 1.5, repeat: Infinity, ease: 'easeInOut' }} />
-      ))}
-      <div className="absolute left-[8%] right-[8%] bottom-[14%] h-[9%]" style={{ background: 'radial-gradient(ellipse, rgba(255,255,255,.4), transparent 70%)' }} />
-      <div className="absolute left-1/2 bottom-[17%] h-[62%] aspect-[262/510] [transform:translateX(-50%)]"><motion.div className="w-full h-full" style={{ rotate: roll, y: sway, scale: depth, transformOrigin: '50% 100%' }}><MoonCutout /></motion.div></div>
-      <div className="absolute left-1/2 -translate-x-1/2 top-[80%] h-[62%] aspect-[262/510] opacity-25 blur-[1.5px] [transform:translateX(-50%)_scaleY(-1)] [mask-image:linear-gradient(to_top,black,transparent_65%)]"><MoonCutout /></div>
-    </div>
-  );
-}
-
-export function Curtain() {
+// Page transition: the moonwalk clip glides right-to-left (the way he travels); the black wipe peels away behind him.
+export function Curtain({ route, onCovered }) {
   const reduce = useReducedMotion();
-  const t = useMotionValue(0);
-  const [done, setDone] = useState(false);
-  const w = window.innerWidth, h = window.innerHeight, pw = Math.min(h * 0.62, 520);
-  const left = useTransform(t, (v) => w - v * (w + pw));
-  const clip = useTransform(left, (l) => `inset(0px ${Math.max(0, w - (l + pw * 0.8))}px 0px 0px)`);
+  const box = useRef(null), panel = useRef(null), stage = useRef(null), video = useRef(null);
+  const first = useRef(true);
+  // One video stays loaded between pages, and the motion uses the Web Animations API so a heavy page mount cannot freeze it.
   useEffect(() => {
-    if (reduce) return;
+    if (reduce) { onCovered(route); return; }
+    const w = window.innerWidth, h = window.innerHeight, pw = Math.min(h * 0.85, w * 1.3, 720), el = box.current, v = video.current;
+    Object.assign(panel.current.style, { width: `${w + pw * 0.35}px`, background: `linear-gradient(to right, var(--color-ink) calc(100% - ${pw * 0.35}px), transparent)` });
+    Object.assign(stage.current.style, { width: `${pw}px`, height: `${pw}px`, marginTop: `${-pw / 2}px` });
+    const move = (node, from, to) => { const m = node.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }], { duration: 2000, easing: 'cubic-bezier(0.37, 0, 0.63, 1)', fill: 'both' }); m.pause(); return m; };
+    const wipe = move(panel.current, 0, -(w + pw * 0.35)), glide = move(stage.current, w - pw * 0.65, -pw);
+    const fade = el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: first.current ? 1 : 250, easing: 'ease-out', fill: 'both' });
+    el.style.visibility = 'visible';
+    v.currentTime = 0;
+    v.play().catch(() => {}); // a blocked video must not hold the page behind the curtain
     window.__lenis?.stop();
-    const c = animate(t, 1, { duration: 3.8, ease: [0.37, 0, 0.63, 1], onComplete: () => { window.__lenis?.start(); setDone(true); } });
-    return () => { c.stop(); window.__lenis?.start(); };
-  }, [t, reduce]);
-  if (reduce || done) return null;
+    const timers = [];
+    const end = () => { el.style.visibility = 'hidden'; v.pause(); window.__lenis?.start(); };
+    // timers, not animation promises or frames: a window that is not being drawn starves those and would leave the curtain up
+    timers.push(setTimeout(() => {
+      first.current = false;
+      onCovered(route);
+      timers.push(setTimeout(() => { wipe.play(); glide.play(); timers.push(setTimeout(end, 2000)); }, 60));
+    }, first.current ? 1 : 250));
+    return () => { timers.forEach(clearTimeout); [fade, wipe, glide].forEach((m) => m.cancel()); end(); };
+  }, [route, reduce, onCovered]);
   return (
-    <motion.div aria-hidden className="fixed inset-0 z-[60] bg-ink pointer-events-none" style={{ clipPath: clip }}>
-      <motion.div className="absolute top-0 left-0 h-full [mask-image:linear-gradient(to_right,transparent,black_18%,black_82%,transparent)]" style={{ x: left, width: pw, willChange: 'transform' }}><Stage t={t} /></motion.div>
-    </motion.div>
+    <div ref={box} aria-hidden className="fixed inset-0 z-[60] overflow-hidden pointer-events-none invisible">
+      <div ref={panel} className="absolute inset-y-0 left-0" style={{ willChange: 'transform' }} />
+      <div ref={stage} className="absolute left-0 top-1/2" style={{ willChange: 'transform' }}>
+        <video ref={video} src="/video/moonwalk.mp4?v=2" muted playsInline preload="auto" className="w-full h-full [mask-image:radial-gradient(closest-side,black_68%,transparent)]" />
+      </div>
+    </div>
   );
 }
 
