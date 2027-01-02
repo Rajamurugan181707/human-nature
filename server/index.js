@@ -5,7 +5,10 @@ import { validate, compute, CHALLENGES } from '../shared/engine.js';
 import { store } from './store.js';
 
 const app = express();
-app.use(cors({ origin: process.env.CORS_ORIGIN || true }));
+const allowedOrigins = process.env.CORS_ORIGIN
+  ? process.env.CORS_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean)
+  : ['http://localhost:5173', 'http://127.0.0.1:5173'];
+app.use(cors({ origin: allowedOrigins }));
 app.use(express.json({ limit: '20kb' }));
 
 // Anonymous profile: a random id generated in the browser. Not authentication - it only separates users' data.
